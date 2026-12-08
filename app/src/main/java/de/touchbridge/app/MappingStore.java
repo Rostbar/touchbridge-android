@@ -20,9 +20,28 @@ public final class MappingStore {
     public static final String STICK = "STICK";
     public static final String MOUSE_RIGHT = "MOUSE_RIGHT";
     public static final String MOUSE_MIDDLE = "MOUSE_MIDDLE";
+    static final String JOYSTICK_RADIUS = "joystick_radius_steps";
+    static final String JOYSTICK_SENSITIVITY = "joystick_sensitivity_percent";
+    // One radius step is half a percentage point of the shorter display side.
+    static final int JOYSTICK_RADIUS_MIN = 8;
+    static final int JOYSTICK_RADIUS_MAX = 36;
+    static final int JOYSTICK_RADIUS_DEFAULT = 19;
+    static final int JOYSTICK_SENSITIVITY_MIN = 25;
+    static final int JOYSTICK_SENSITIVITY_MAX = 100;
+    static final int JOYSTICK_SENSITIVITY_DEFAULT = 100;
 
     public static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+    }
+
+    static float joystickRadius(SharedPreferences prefs) {
+        int steps = prefs.getInt(JOYSTICK_RADIUS, JOYSTICK_RADIUS_DEFAULT);
+        return Math.max(JOYSTICK_RADIUS_MIN, Math.min(JOYSTICK_RADIUS_MAX, steps)) / 200f;
+    }
+
+    static float joystickSensitivity(SharedPreferences prefs) {
+        int percent = prefs.getInt(JOYSTICK_SENSITIVITY, JOYSTICK_SENSITIVITY_DEFAULT);
+        return Math.max(JOYSTICK_SENSITIVITY_MIN, Math.min(JOYSTICK_SENSITIVITY_MAX, percent)) / 100f;
     }
 
     public static class Binding {

@@ -1,94 +1,81 @@
 # TouchBridge
 
-**TouchBridge** is an experimental Android app that maps external keyboard and mouse input to simulated touchscreen gestures. It is designed for testing touch controls in apps and mobile games using an Android tablet or phone.
-
-> **Touch mapping, not a virtual gamepad.** TouchBridge uses Android's Accessibility Service and does not emulate a Bluetooth/USB controller or bypass game input restrictions. Compatibility varies by Android version, device and game.
+TouchBridge maps a physical Bluetooth or USB keyboard and mouse to touchscreen gestures on Android. Use it to play or test touch-controlled games with a keyboard and mouse. The app uses Android's Accessibility Service and requires no root access.
 
 ## Features
 
-- **Keyboard-to-touch mapping:** assign physical keys to editable screen positions.
-- **Virtual joystick:** use W, A, S and D for a directional drag from a configurable joystick center; diagonals are supported.
-- **Multi-touch:** keep movement active while pressing other mapped buttons such as Jump, Sprint or Interact (subject to Android's gesture-injection behavior).
-- **Press, hold and release:** uses continued gestures for held buttons, with short intervals for faster direction changes and release handling.
-- **Tap mode:** trigger brief taps on key-down instead of holding a button (useful for certain platform games). WASD stays in joystick mode.
-- **Mouse support (Android 14+):** optional mouse capture and a software cursor; left-click targets the cursor and right/middle clicks use configurable points.
-- **Per-app activation:** only maps inputs when the selected target application is in the foreground.
-- **Test lab and diagnostics:** preview physical inputs and run an actual Accessibility Service tap test; an optional overlay shows target detection and gesture counters.
-- **Local configuration:** mapping data stays in Android app preferences. The app does not request network access.
+- **Keyboard controls.** Assign keys to touch points, hold multiple mapped buttons independently, and optionally send a short tap for each press of a mapped action key.
+- **Virtual joystick.** Use WASD to move one virtual finger. Diagonal directions use the same travel distance as cardinal directions. Adjust the joystick center, radius, and sensitivity for your game.
+- **Mouse controls on Android 14 and later.** Use a software cursor for left click and drag. Map the right and middle buttons to fixed touch points.
+- **Target app selection.** Turn mapping on for the selected foreground app and use the release-all control to clear tracked input when needed.
+- **Input preview and Android touch test.** Check keyboard rollover, inspect mapped finger positions, and test the service against a touch surface that receives Android touch events.
 
-## Getting started
+## How it works
 
-1. Pair a Bluetooth keyboard/mouse or connect them through USB OTG.
-2. Install the APK and open TouchBridge.
-3. Open **Touch gesture test lab** to check whether physical key events are detected.
-4. Enable **TouchBridge Input Control** in **Android Settings → Accessibility**. Android may require you to explicitly allow restricted accessibility settings for a sideloaded APK; only grant this permission to builds you trust.
-5. Select your target application and enable mapping.
-6. Customize the joystick center and button touch points using the mapping editor. The default positions are examples and may not fit your game or display.
-7. Open your target application and test movement plus another key simultaneously.
-8. If input appears stuck, disable mapping / the Accessibility Service or use **Release all simulated keys** in the app.
+The service tracks held inputs and the virtual fingers they control. It sends one `dispatchGesture()` request at a time. Each request can end released fingers, start new fingers, and carry the rest forward with `continueStroke()`. New touches start after the previous strokes have been connected and any releases in the segment have ended. The scheduler uses 40 ms segments for held touches and 1 ms strokes to lift released fingers. It advances on Android's callback, with a timeout if the callback never arrives. If Android cancels a gesture, the scheduler recovers from the inputs that are still held. Switching apps or interrupting the service clears tracked input.
 
-**Tap mode** is best for single actions. Leave it **off** for controls that need to remain held, such as sustained jumping or aiming.
+A segment with only stationary held fingers moves one contact by a single pixel to keep Android generating events. The Android open-source injector reports a cancellation when a segment generates no motion events. [Android 15 motion-event injector](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-15.0.0_r1/services/accessibility/java/com/android/server/accessibility/MotionEventInjector.java#L185-L206)
 
-## Default mappings
+## Install and set up
 
-| Physical input | Simulated action | Default screen position |
-|---|---|---|
-| W / A / S / D | Virtual joystick | 16% X, 75% Y (center) |
-| Space | Jump/button hold | 88% X, 77% Y |
-| Left Shift | Sprint/button hold | 79% X, 90% Y |
+1. Download `TouchBridge-debug-apk` from a successful GitHub Actions run, extract `app-debug.apk`, and install it. Sign in to GitHub with access to the repository to download the artifact.
+2. Pair a Bluetooth keyboard or mouse, or connect one through USB OTG. Open TouchBridge's input preview (**Eingabe-Vorschau öffnen**) and try the keys you plan to use together.
+3. Open **Android Settings → Accessibility → Installed apps** and enable the TouchBridge service. On devices that restrict accessibility for sideloaded apps, open TouchBridge's **App info** and use **Allow restricted settings** if Android offers it. Only enable the service for an APK you trust.
+4. Choose a target app in TouchBridge and switch mapping on. Enable mouse capture if you want to map mouse buttons and your device runs Android 14 or later.
+5. Edit each touch point as a percentage of the display or pick its position inside the target app. Place the joystick center over the game's movement control and adjust its radius and sensitivity.
+
+GitHub Actions debug APKs can have different signing keys across builds. If Android refuses an update because the signatures differ, uninstalling the previous build allows a fresh install and deletes its local settings.
+
+## Keyboard and mouse mappings
+
+The default positions are examples. Align them with the target game's layout before playing.
+
+| Input | Default action | Default screen position |
+| --- | --- | --- |
+| W, A, S, D | Move the virtual joystick | 16% X, 75% Y (center) |
+| Space | Jump or hold a button | 88% X, 77% Y |
+| Left Shift | Sprint or hold a button | 79% X, 90% Y |
 | E | Interact | 73% X, 70% Y |
 | R | Reload | 93% X, 54% Y |
-| Mouse left | Touch at software cursor | Dynamic |
-| Mouse right | Mapped touch | 89% X, 45% Y |
-| Mouse middle | Mapped touch | 77% X, 44% Y |
+| Left mouse button | Touch or drag at the software cursor | Cursor position |
+| Right mouse button | Touch a mapped point | 89% X, 45% Y |
+| Middle mouse button | Touch a mapped point | 77% X, 44% Y |
 
-## Building the APK
+The joystick radius is 4–18% of the shorter display side and defaults to 9.5%. Sensitivity controls how far a direction press travels within that radius and defaults to 100%. Tap mode applies to mapped keyboard buttons. WASD and mouse buttons retain their hold behavior.
 
-This repository includes `.github/workflows/build-apk.yml`.
+## Preview and test Android touch
 
-1. Open the repository's **Actions** tab and choose **Build Android APK**.
-2. Select **Run workflow**, or push a commit to `main` to trigger a build.
-3. Download the `TouchBridge-debug-apk` artifact from a successful run.
-4. Extract it and install `app-debug.apk`.
+- **Input preview** displays the held keys, simulated fingers, and live joystick position without enabling the service. Its latency reading is from the input event to the preview draw.
+- **Android touch test** (**Echte Android-Touches testen**) sends a standalone **Inject test tap** to a target field. Check that the field receives the touch as well as checking Android's dispatch callback.
+- **Start live mapping test** applies your mappings to the test screen while focused. It displays the pointers and cancellation events received by the Android view, along with dispatch, completion, rejection, cancellation, timeout, and recovery counters from the service. The service latency reading is from the input event to dispatch. Avoid touching the test surface by hand while checking injected events.
 
-Build requirements: JDK 17, Gradle 8.9 and Android SDK 35. The GitHub workflow sets these up automatically.
+In the live test, hold **W + D + Left Shift + Space + R**. With the default mappings and tap mode off, five physical keys should maintain four touches because W and D share the joystick. Release Space while holding the other keys. Then release D and check that the joystick moves from diagonal to straight up without lifting. Try **W + A + E + Space** to check the other diagonal and switch apps to check that held input is cleared.
 
-To start a build from Termux (with GitHub CLI authenticated):
+## Known limitations
+
+- Keyboard mapping requires Android 8.0 or later. Mouse capture uses Android 14's Accessibility Service motion-event support. Relative mouse-to-camera controls and virtual gamepad emulation are outside the app's scope.
+- Simultaneous input depends on the keyboard's rollover, Android's key filtering and stroke limits, and the target app. Opposite directions on the same axis cancel out. Some keyboards omit keys in specific combinations or fail to report a release when disconnected.
+- Android delivers continued strokes in segments. New input can wait for the in-flight segment to finish. A touch on the device, another accessibility tool, magnification, or a window change can affect injection. The measured dispatch delay excludes the time for Android and the game to process the touch. [Android gesture API](https://developer.android.com/reference/android/accessibilityservice/AccessibilityService#dispatchGesture(android.accessibilityservice.GestureDescription,%20android.accessibilityservice.AccessibilityService.GestureResultCallback,%20android.os.Handler))
+- On Android versions that retain pointer IDs until every touch has lifted, repeatedly pressing and releasing mapped buttons during one long joystick hold can hit injector limits. Lifting all touches starts a new gesture. [Android 15 pointer ID allocation](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-15.0.0_r1/services/accessibility/java/com/android/server/accessibility/MotionEventInjector.java#L472-L481)
+- Game and device compatibility need physical testing. Some games ignore synthetic touches or restrict input mapping. Use the release-all control or disable mapping if input appears stuck.
+- TouchBridge stores mapping preferences locally. It has no network permission and does not persist individual key presses.
+
+## Build from source
+
+Install JDK 17, Gradle 8.9, Android SDK Platform 35, and Android Build Tools 35.0.0. Set `ANDROID_HOME` to the SDK directory or set `sdk.dir` in your local `local.properties`.
 
 ```bash
-gh workflow run build-apk.yml --ref main
-gh run watch
+bash scripts/test-planner.sh
+gradle :app:assembleDebug
 ```
 
-Each GitHub Actions run may sign its debug APK with a different debug key. Android can reject the new APK as an update to an older build. Uninstalling the old app deletes its settings; a persistent signing key is recommended for reliable upgrades and releases. Do not commit signing credentials.
+The first command runs the Android-independent gesture tests. The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
-## Project structure
+The **Build Android APK** GitHub Actions workflow runs for pull requests targeting `main` and pushes to `main`. You can also run it manually from the Actions tab. Open a successful run and download **TouchBridge-debug-apk** under **Artifacts**. [GitHub artifact download instructions](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)
 
-- `MainActivity.java` — application settings, target selection and mapping editor
-- `MapperService.java` — keyboard/mouse capture and Android touch injection
-- `GestureFramePlanner.java` — coordinates which pointers continue, end or begin together
-- `MappingStore.java` — local mapping preferences and default controls
-- `TestActivity.java` — on-screen input visualization (not actual injection)
-- `DiagnosticActivity.java` — real Android touch-injection test
-- `.github/workflows/build-apk.yml` — debug APK build
-- `tests/java/` — SDK-independent gesture planner tests (`bash scripts/test-planner.sh`)
+## Changelog — v0.8.0
 
-## Limitations & privacy
-
-- Android Accessibility gestures are not guaranteed to be perfectly smooth or accepted by every game. Some games restrict synthesized touch input.
-- The service cannot always receive physical key-release events. If the OS or another service drops an `ACTION_UP`, a key can remain logically pressed until the mapping is reset; check the diagnostic DOWN/UP counters.
-- For responsiveness, held gestures are dispatched in short chained segments. Lower segment durations reduce response delay, but may be less stable on some devices.
-- Free-look / FPS camera control via relative mouse movement is **not** implemented.
-- TouchBridge does not create a real virtual HID controller or require root for its Accessibility Service features.
-- Key histories and gameplay are not uploaded, and there are no app network permissions. Accessibility permissions are powerful; inspect and trust the code before enabling the service.
-
-## Latest changelog — v0.7.0
-
-- Reworked the gesture scheduler to combine **held, newly pressed and released inputs** in the same multi-touch frame.
-- Reduced default gesture segments from 260 ms to **95 ms**, with a tunable 60–180 ms range, for more responsive key releases and direction changes.
-- Added an **8 ms release stroke** so released buttons do not stay held for an entire new gesture segment.
-- Preserved already-held pointers when other controls are pressed or released, and made pointer scheduling deterministic.
-- Added a **Release all simulated keys** control and active-key count in diagnostics.
-- Added SDK-independent planner tests for simultaneous press/release and pointer-capacity handling.
-
-**Status:** v0.7.0 is an experimental source update. The gesture planner tests pass locally; a full Android build and real-device/game validation are still required.
+- Rewrote gesture scheduling around independent virtual fingers, serialized dispatch, explicit release, and recovery after cancellation.
+- Added adjustable joystick radius and sensitivity, smoother directional transitions, and coverage for five-key holds and independent releases.
+- Extended the input preview and Android touch test with live pointers, simultaneous key detection, dispatch diagnostics, and latency measurements.
+- Added gesture state-machine tests to the debug APK workflow and enabled builds on pull requests.
