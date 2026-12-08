@@ -3,6 +3,7 @@ package de.touchbridge.app;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Color;
@@ -11,9 +12,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.InputType;
-import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -26,6 +25,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.IntFunction;
 
 public class MainActivity extends Activity {
     private static final int BG = Color.rgb(13, 19, 31);
@@ -73,7 +73,7 @@ public class MainActivity extends Activity {
         scroller.addView(body);
         setContentView(scroller);
 
-        body.addView(label("TOUCHBRIDGE  v0.7.0", 27, TEXT, true));
+        body.addView(label("TOUCHBRIDGE  v0.8.0", 27, TEXT, true));
         body.addView(label("Bluetooth-/USB-Maus und Tastatur → Touch-Gesten", 14, MUTED, false));
         body.addView(label("PROTOTYP · kein echter virtueller Gamepad-Treiber", 12, Color.rgb(255, 194, 112), true));
         separator();
@@ -128,34 +128,22 @@ public class MainActivity extends Activity {
         tap.setOnCheckedChangeListener((view, checked) ->
             MappingStore.prefs(this).edit().putBoolean(MapperService.TAP_MODE, checked).apply());
         body.addView(tap);
-        body.addView(label("Jeder Tastendruck erzeugt genau einen kurzen Touch (65 ms). " +
+        body.addView(label("Jeder Tastendruck löst einen kurzen Touch aus. " +
             "Automatische Tastatur-Wiederholungen werden ignoriert. WASD-Joystick und Maus bleiben im Halten-Modus.",
             12, MUTED, false));
 
-        // Short gesture segments keep key release responsive during multi-touch.
-        final int minHold = 60;
-        final int maxHold = 180;
-        int currentHold = Math.max(minHold, Math.min(maxHold,
-            MappingStore.prefs(this).getInt(MapperService.HOLD_SEGMENT_MS, 95)));
-        TextView holdLabel = label("Joystick-Stabilität: " + currentHold + " ms", 15, TEXT, true);
-        body.addView(holdLabel);
-        SeekBar holdSeek = new SeekBar(this);
-        holdSeek.setMax(maxHold - minHold);
-        holdSeek.setProgress(currentHold - minHold);
-        holdSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                int value = minHold + progress;
-                holdLabel.setText("Joystick-Stabilität: " + value + " ms");
-            }
-            @Override public void onStartTrackingTouch(SeekBar bar) { }
-            @Override public void onStopTrackingTouch(SeekBar bar) {
-                MappingStore.prefs(MainActivity.this).edit()
-                    .putInt(MapperService.HOLD_SEGMENT_MS, minHold + bar.getProgress()).apply();
-            }
-        });
-        body.addView(holdSeek);
-        body.addView(label("Standard: 95 ms. Kürzer = schnelleres Loslassen und Richtungswechsel; " +
-            "länger = weniger Gesten-Übergänge. Starte mit 75–120 ms.", 12, MUTED, false));
+        SharedPreferences prefs = MappingStore.prefs(this);
+        addJoystickSlider("Joystick-Radius", MappingStore.JOYSTICK_RADIUS,
+            MappingStore.JOYSTICK_RADIUS_MIN, MappingStore.JOYSTICK_RADIUS_MAX,
+            Math.round(MappingStore.joystickRadius(prefs) * 200),
+            steps -> String.format(Locale.GERMANY, "%.1f %%", steps / 2f));
+        body.addView(label("Anteil der kürzeren Bildschirmseite. Die Mitte findest du in der Touch-Belegung.",
+            12, MUTED, false));
+        addJoystickSlider("Joystick-Empfindlichkeit", MappingStore.JOYSTICK_SENSITIVITY,
+            MappingStore.JOYSTICK_SENSITIVITY_MIN, MappingStore.JOYSTICK_SENSITIVITY_MAX,
+            Math.round(MappingStore.joystickSensitivity(prefs) * 100), percent -> percent + " %");
+        body.addView(label("Anteil des Radius, den der Joystick bei gedrückten Richtungstasten erreicht.",
+            12, MUTED, false));
 
         Button emergency = button("Alle simulierten Tasten sofort lösen");
         emergency.setOnClickListener(v -> {
@@ -179,13 +167,13 @@ public class MainActivity extends Activity {
 
         body.addView(label("TEST-UMGEBUNG", 19, TEXT, true));
         body.addView(label("Überprüfe deine Bluetooth-Tastatur und Maus direkt in einer virtuellen Touch-Fläche – ohne Spiel und ohne aktiviertes Mapping.", 12, MUTED, false));
-        Button test = button("🎮 Touch-Gesten live testen");
+        Button test = button("Eingabe-Vorschau öffnen");
         test.setOnClickListener(v -> startActivity(new Intent(this, TestActivity.class)));
         body.addView(test);
-        Button actualTouchTest = button("🧪 Echte Android-Touch-Geste testen");
+        Button actualTouchTest = button("Echte Android-Touches testen");
         actualTouchTest.setOnClickListener(v -> startActivity(new Intent(this, DiagnosticActivity.class)));
         body.addView(actualTouchTest);
-        body.addView(label("Dieser Test prüft unabhängig vom Spiel, ob die Bedienungshilfe tatsächlich einen Touch auslösen kann.", 12, MUTED, false));
+        body.addView(label("Prüft im Testbildschirm, welche Touch-Ereignisse Android tatsächlich zustellt. Die Bedienungshilfe muss verbunden sein.", 12, MUTED, false));
         separator();
 
         body.addView(label("TOUCH-BELEGUNG", 19, TEXT, true));
@@ -204,7 +192,37 @@ public class MainActivity extends Activity {
         body.addView(reset);
         separator();
         body.addView(label("Hinweise", 16, TEXT, true));
-        body.addView(label("• WASD nutzt fortgesetzte Touch-Gesten (mit einstellbarer Halteabschnitt-Laenge). Andere Tasten halten Touch, außer wenn der neue Tap-Modus aktiv ist.\n• Keine Internet-Berechtigung, keine Protokollierung von Tastendrücken.\n• Manche Spiele ignorieren simulierte Gesten oder verbieten Mapping-Tools.\n• Falls Android die Bedienungshilfe blockiert: App-Info → Drei-Punkte-Menü → Eingeschränkte Einstellungen zulassen (nur wenn du dem eigenen APK vertraust).\n• Bei Problemen Mapping jederzeit deaktivieren.", 13, MUTED, false));
+        body.addView(label("• WASD steuert einen Touch-Joystick. Weitere zugeordnete Tasten halten gleichzeitig ihre eigenen Touch-Punkte. Im Tap-Modus lösen Tasten außerhalb von WASD kurze Touches aus.\n• Keine Internet-Berechtigung, keine Protokollierung von Tastendrücken.\n• Manche Spiele ignorieren simulierte Gesten oder verbieten Mapping-Tools.\n• Falls Android die Bedienungshilfe blockiert: App-Info → Drei-Punkte-Menü → Eingeschränkte Einstellungen zulassen (nur wenn du dem eigenen APK vertraust).\n• Bei Problemen Mapping jederzeit deaktivieren.", 13, MUTED, false));
+    }
+
+    private void addJoystickSlider(String title, String key, int minimum, int maximum,
+                                   int value, IntFunction<String> displayValue) {
+        TextView description = label(title + ": " + displayValue.apply(value), 15, TEXT, true);
+        body.addView(description);
+        SeekBar slider = new SeekBar(this);
+        slider.setContentDescription(title);
+        slider.setMin(minimum);
+        slider.setMax(maximum);
+        slider.setProgress(value);
+        SharedPreferences prefs = MappingStore.prefs(this);
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            private boolean dragging;
+
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                description.setText(title + ": " + displayValue.apply(progress));
+                if (fromUser && !dragging) prefs.edit().putInt(key, progress).apply();
+            }
+
+            @Override public void onStartTrackingTouch(SeekBar bar) {
+                dragging = true;
+            }
+
+            @Override public void onStopTrackingTouch(SeekBar bar) {
+                dragging = false;
+                prefs.edit().putInt(key, bar.getProgress()).apply();
+            }
+        });
+        body.addView(slider);
     }
 
     private void addBinding(MappingStore.Binding b) {
